@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection settlements (ID: auto-generated settlementId) ->
+//   ownerId: string (required, immutable, == request.auth.uid, 1..128 chars)
+//   name: string (required, 1..60 chars)
+//   archetype: string (required, one of 'fairy', 'sprite', 'imp', 'sporeling')
+//   tier: string (required, 1..40 chars)
+//   dayCount: int (required, 1..9999)
+//   buildingCount: int (required, 0..500)
+//   stateJson: string (required, 2..120000 chars)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//   updatedAt: timestamp (required, == request.time on create/update)
+//
+// Access Matrix:
+// Collection settlements ->
+//   get, list: authenticated owner (resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid) with strict schema validation
+//   update: authenticated owner (resource.data.ownerId == request.auth.uid) -> mutable fields: name, archetype, tier, dayCount, buildingCount, stateJson, updatedAt; immutable: ownerId, createdAt
+//   delete: authenticated owner (resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidSettlement(data) {
+      return hasRequiredFields([
+          'ownerId', 'name', 'archetype', 'tier',
+          'dayCount', 'buildingCount', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'name', 'archetype', 'tier',
+          'dayCount', 'buildingCount', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.archetype is string
+        && data.archetype in ['fairy', 'sprite', 'imp', 'sporeling']
+        && data.tier is string
+        && data.tier.size() >= 1
+        && data.tier.size() <= 40
+        && data.dayCount is int
+        && data.dayCount >= 1
+        && data.dayCount <= 9999
+        && data.buildingCount is int
+        && data.buildingCount >= 0
+        && data.buildingCount <= 500
+        && data.stateJson is string
+        && data.stateJson.size() >= 2
+        && data.stateJson.size() <= 120000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /settlements/{settlementId} {
+      allow get, list: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && isValidSettlement(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidSettlement(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'archetype', 'tier', 'dayCount',
+          'buildingCount', 'stateJson', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

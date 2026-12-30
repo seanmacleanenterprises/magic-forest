@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "ivory-framework-6tpdm",
+    "production": "ivory-framework-6tpdm"
+  }
+}

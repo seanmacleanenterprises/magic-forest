@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Magic Forest</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='12' y='17' width='8' height='11' rx='3' fill='%23ebdfca'/%3E%3Cellipse cx='16' cy='15' rx='13' ry='9' fill='%23cf523e'/%3E%3Ccircle cx='11' cy='13' r='2.3' fill='%23f7eedb'/%3E%3Ccircle cx='19' cy='11' r='2.1' fill='%23f7eedb'/%3E%3Ccircle cx='22' cy='16' r='1.7' fill='%23f7eedb'/%3E%3C/svg%3E" />
+  <meta name="description" content="Magic Forest — a stylized 2.5D top-down diorama woodland survival, mushroom settlement-building, and creature-taming RPG." />
+  <style>
+    :root {
+      --bg-deep: #131c15;
+      --panel-bg: rgba(21, 30, 23, 0.88);
+      --panel-solid: #1a261d;
+      --border-soft: rgba(154, 182, 138, 0.24);
+      --border-warm: rgba(236, 191, 102, 0.45);
+      --text-main: #eef3e6;
+      --text-muted: #a6b79f;
+      --accent-gold: #ebb752;
+      --accent-moss: #7cc46d;
+      --accent-dew: #5ad0d9;
+      --accent-coral: #e56a54;
+      --shadow-panel: 0 10px 30px rgba(6, 12, 8, 0.48);
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg-deep); color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 13px;
+    }
+
+    #game-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    canvas#world { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+
+    .hud-panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      box-shadow: var(--shadow-panel);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    /* =========================================================================
+       ZERO-OVERLAP 3-ROW FLEX HUD SHELL
+       ========================================================================= */
+    #hud-shell {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 10px 12px; gap: 8px; pointer-events: none;
+    }
+
+    /* Row 1: Top Resource & Clock Bar (in normal flex flow — never overlaps Row 2!) */
+    #top-bar {
+      flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap; pointer-events: none;
+    }
+    .res-strip { display: flex; align-items: center; gap: 5px; padding: 6px 10px; pointer-events: auto; flex-wrap: wrap; }
+    .res-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.06);
+      font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12px;
+    }
+    .res-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot-dew { background: var(--accent-dew); box-shadow: 0 0 8px rgba(90, 208, 217, 0.7); }
+    .dot-spore { background: #d79c6d; }
+    .dot-sap { background: var(--accent-gold); }
+    .dot-brass { background: #d7b25c; border: 1px solid #f5dfa2; }
+    .dot-beds { background: #d85a47; }
+
+    .clock-strip { display: flex; align-items: center; gap: 6px; padding: 6px 10px; pointer-events: auto; flex-wrap: wrap; }
+    .phase-badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; color: var(--text-main); }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.07); color: var(--text-main);
+      border: 1px solid var(--border-soft); border-radius: 8px; padding: 5px 9px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+      text-decoration: none;
+    }
+    .hud-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(215, 232, 198, 0.42); }
+    .hud-btn:active { transform: translateY(1px); }
+    .hud-btn.active { background: rgba(124, 196, 109, 0.22); border-color: var(--accent-moss); color: #dff7d8; }
+    .hud-btn.warn-active { background: rgba(229, 106, 84, 0.24); border-color: var(--accent-coral); color: #ffdcd5; }
+    .hud-btn.gold-btn { background: rgba(235, 183, 82, 0.2); border-color: var(--border-warm); color: #fde8b8; }
+
+    /* Row 2: Middle Area (Left Rail | Center Dialogue | Right Checklist + Blueprint Card) */
+    #mid-hud {
+      flex: 1 1 auto; min-height: 0;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      pointer-events: none;
+    }
+
+    #left-rail {
+      flex: 0 0 auto; max-height: 100%; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    .vitals-card { padding: 9px 11px; width: 215px; pointer-events: auto; }
+    .hero-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+    .hero-name { font-weight: 700; font-size: 13px; color: var(--text-main); }
+    .hero-role { font-size: 10.5px; color: var(--accent-gold); font-weight: 600; text-align: right; }
+    .bar-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; font-size: 11px; color: var(--text-muted); }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-track { flex: 1; height: 7px; background: rgba(255, 255, 255, 0.08); border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 0.12s; }
+    .fill-hp { background: linear-gradient(90deg, #c64f3e, #e57a5b); }
+    .fill-stam { background: linear-gradient(90deg, #5ba868, #9ad67d); }
+    .companion-line { margin-top: 6px; font-size: 11px; color: #b7cfb0; line-height: 1.35; }
+
+    #build-tools-rail { display: none; flex-direction: column; gap: 5px; padding: 8px; width: 170px; pointer-events: auto; }
+    #build-tools-rail.visible { display: flex; }
+    .rail-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 700; padding: 0 2px; }
+
+    /* Center Column for Dialogue Banner */
+    #center-hud {
+      flex: 1 1 auto; min-width: 0;
+      display: flex; justify-content: center; align-items: flex-start;
+      pointer-events: none;
+    }
+    #dialogue-banner {
+      width: 100%; max-width: 470px; padding: 9px 13px;
+      pointer-events: auto; display: none; border-color: var(--border-warm);
+    }
+    #dialogue-banner.visible { display: flex; align-items: center; gap: 10px; }
+    .speaker-avatar {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      background: radial-gradient(circle at 35% 30%, #d95a45 0%, #8f2d21 65%, #3d1d18 100%);
+      border: 2px solid #f2dfb8; display: flex; align-items: center; justify-content: center; font-size: 15px;
+    }
+    .speaker-name { font-size: 10.5px; font-weight: 700; color: var(--accent-gold); text-transform: uppercase; letter-spacing: 0.06em; }
+    .speaker-text { font-size: 12px; color: var(--text-main); line-height: 1.38; margin-top: 2px; }
+
+    /* Right Column: Quest Checklist + Contextual Blueprint Card stacked with zero overlap */
+    #right-rail {
+      flex: 0 0 auto; max-height: 100%; overflow-y: auto;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+      pointer-events: none;
+    }
+
+    #quest-panel { width: 274px; max-width: 100%; padding: 10px 12px; pointer-events: auto; }
+    .quest-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .quest-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .quest-eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent-gold); font-weight: 700; }
+    .tier-chip {
+      font-size: 10.5px; padding: 2px 6px; border-radius: 6px;
+      background: rgba(124, 196, 109, 0.16); color: #bfe8b5; border: 1px solid rgba(124, 196, 109, 0.32); font-weight: 600;
+    }
+    .q-toggle-btn {
+      width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border-soft);
+      background: rgba(255, 255, 255, 0.07); color: var(--text-main); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
+      flex-shrink: 0;
+    }
+    .q-toggle-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .quest-title-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 5px 0 7px 0;
+    }
+    .quest-title { font-size: 13.5px; font-weight: 700; margin: 0; color: var(--text-main); }
+    .quest-progress-pill { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 600; }
+    .quest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+    .quest-item { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }
+    .quest-item.current { color: var(--text-main); font-weight: 500; }
+    .quest-item.done { color: #7fa87a; text-decoration: line-through; opacity: 0.78; }
+    .q-box {
+      width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; margin-top: 1px;
+      border: 1.5px solid rgba(166, 183, 159, 0.5);
+      display: inline-flex; align-items: center; justify-content: center; font-size: 10px;
+    }
+    .quest-item.current .q-box { border-color: var(--accent-gold); background: rgba(235, 183, 82, 0.16); }
+    .quest-item.done .q-box { border-color: var(--accent-moss); background: var(--accent-moss); color: #122114; font-weight: 800; }
+    #quest-panel.collapsed .quest-list { display: none; }
+    #quest-panel.collapsed .quest-title-row { margin-bottom: 0; }
+
+    /* Contextual Blueprint Card (stacked safely below Quest Panel in #right-rail) */
+    #bp-card { width: 274px; max-width: 100%; padding: 9px 11px; display: none; pointer-events: none; }
+    #bp-card.visible { display: block; }
+    .bp-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .bp-card-name { font-weight: 700; font-size: 12.5px; }
+    .bp-card-tag { font-size: 10px; color: var(--accent-dew); font-weight: 600; }
+    .bp-card-desc { font-size: 11px; color: var(--text-muted); line-height: 1.38; margin-bottom: 6px; }
+    .bp-card-status {
+      font-size: 11px; font-weight: 600; padding: 5px 8px; border-radius: 7px;
+      background: rgba(124, 196, 109, 0.14); color: #c7f2be;
+    }
+    .bp-card-status.warn { background: rgba(230, 162, 60, 0.18); color: #fae0b0; }
+    .bp-card-status.err { background: rgba(229, 106, 84, 0.2); color: #ffcfc6; }
+
+    /* Row 3: Bottom Area (Spline Action Bar stacked cleanly above Explore Bar / Build Tray) */
+    #bottom-area {
+      flex: 0 0 auto;
+      display: flex; flex-direction: column; align-items: center; gap: 7px;
+      pointer-events: none;
+    }
+
+    #spline-bar {
+      display: none; align-items: center; gap: 8px; padding: 6px 11px;
+      pointer-events: auto; flex-wrap: wrap; justify-content: center;
+    }
+    #spline-bar.visible { display: flex; }
+
+    #bottom-dock { width: max-content; max-width: 100%; pointer-events: auto; }
+    #explore-bar { display: flex; align-items: center; gap: 7px; padding: 7px 10px; flex-wrap: nowrap; justify-content: center; }
+    .slot-btn {
+      position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-width: 74px; padding: 5px 9px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.055); border: 1px solid var(--border-soft);
+      color: var(--text-main); cursor: pointer; transition: all 0.14s;
+    }
+    .slot-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(235, 183, 82, 0.5); }
+    .slot-btn.cooldown { opacity: 0.55; }
+    .slot-key { position: absolute; top: 4px; left: 6px; font-size: 9.5px; font-weight: 700; color: var(--accent-gold); font-family: monospace; }
+    .slot-name { font-size: 11px; font-weight: 600; margin-top: 8px; }
+    .slot-sub { font-size: 9.5px; color: var(--text-muted); margin-top: 1px; }
+
+    .build-toggle-btn {
+      min-width: 112px; padding: 9px 13px; border-radius: 10px;
+      background: linear-gradient(180deg, rgba(124, 196, 109, 0.28), rgba(71, 128, 63, 0.34));
+      border: 1px solid var(--accent-moss); color: #ecfae8;
+      font-weight: 700; font-size: 12.5px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform 0.1s, filter 0.14s;
+    }
+    .build-toggle-btn:hover { filter: brightness(1.12); }
+
+    #build-tray { display: none; flex-direction: column; gap: 7px; padding: 9px 11px; width: min(680px, calc(100vw - 24px)); }
+    #build-tray.visible { display: flex; }
+    .tray-tabs {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border-soft); padding-bottom: 6px;
+    }
+    .tab-group { display: flex; gap: 5px; flex-wrap: wrap; }
+    .tray-items { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; }
+    .bp-btn {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+      min-width: 118px; padding: 7px 9px; border-radius: 9px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-soft);
+      color: var(--text-main); cursor: pointer; text-align: left; transition: all 0.14s; flex-shrink: 0;
+    }
+    .bp-btn:hover { background: rgba(255, 255, 255, 0.11); }
+    .bp-btn.selected {
+      background: rgba(124, 196, 109, 0.18); border-color: var(--accent-moss);
+      box-shadow: inset 0 0 0 1px rgba(124, 196, 109, 0.35);
+    }
+    .bp-title { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+    .bp-verb { font-size: 10px; color: var(--accent-gold); font-weight: 600; }
+    .bp-cost { display: flex; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .cost-miss { color: var(--accent-coral); font-weight: 700; }
+
+    /* Existing Building Inspect Popup */
+    #building-menu {
+      position: absolute; display: none; flex-direction: column; gap: 6px;
+      padding: 10px 12px; min-width: 200px; z-index: 28; border-color: var(--border-warm);
+    }
+    #building-menu.visible { display: flex; }
+
+    /* Touch D-Pad (shown on touch devices) */
+    #touch-pad {
+      position: absolute; bottom: 118px; left: 14px; z-index: 21;
+      display: none; grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 38px); gap: 4px;
+    }
+    @media (pointer: coarse) { #touch-pad { display: grid; } }
+    .tpad-btn {
+      background: rgba(21, 30, 23, 0.8); border: 1px solid var(--border-soft); border-radius: 10px;
+      color: var(--text-main); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+    }
+    .tpad-btn:active { background: rgba(124, 196, 109, 0.35); }
+
+    /* Modals */
+    .overlay-modal {
+      position: absolute; inset: 0; z-index: 42;
+      background: radial-gradient(circle at 50% 42%, rgba(22, 34, 24, 0.72), rgba(11, 17, 13, 0.92));
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+      backdrop-filter: blur(5px);
+    }
+    .overlay-modal.hidden { display: none; }
+    .modal-box {
+      width: min(780px, 100%); max-height: 92vh; overflow-y: auto;
+      padding: 22px 24px; background: var(--panel-solid);
+      border: 1px solid rgba(173, 200, 152, 0.3); border-radius: 16px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    }
+    .modal-eyebrow { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-gold); font-weight: 700; margin-bottom: 4px; }
+    .modal-box h1 { margin: 0 0 6px 0; font-size: 26px; letter-spacing: -0.02em; color: #f4f7ec; }
+    .modal-sub { margin: 0 0 18px 0; font-size: 13.5px; color: var(--text-muted); line-height: 1.5; }
+    .arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .arch-card {
+      padding: 13px; border-radius: 12px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.035); border: 1.5px solid var(--border-soft);
+      transition: all 0.15s; text-align: left; display: flex; flex-direction: column; gap: 6px;
+    }
+    .arch-card:hover { background: rgba(255, 255, 255, 0.075); border-color: rgba(235, 183, 82, 0.45); }
+    .arch-card.selected {
+      background: rgba(124, 196, 109, 0.14); border-color: var(--accent-moss);
+      box-shadow: 0 0 0 1px rgba(124, 196, 109, 0.35);
+    }
+    .arch-icon { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
+    .arch-title { font-size: 14px; font-weight: 700; color: var(--text-main); }
+    .arch-role { font-size: 11px; color: var(--accent-gold); font-weight: 600; }
+    .arch-desc { font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
+    .modal-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      border-top: 1px solid var(--border-soft); padding-top: 14px;
+    }
+    .controls-hint { font-size: 11.5px; color: var(--text-muted); line-height: 1.5; }
+    .controls-hint kbd {
+      background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px; padding: 1px 5px; font-size: 11px; color: var(--text-main);
+    }
+    .start-cta {
+      padding: 11px 22px; border-radius: 10px; border: 1px solid var(--accent-moss);
+      background: linear-gradient(180deg, #5ea552, #3d7536); color: #f6fff4;
+      font-weight: 700; font-size: 14px; cursor: pointer; letter-spacing: 0.01em;
+      box-shadow: 0 6px 18px rgba(45, 96, 39, 0.45);
+    }
+    .start-cta:hover { filter: brightness(1.08); }
+
+    .save-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-soft);
+      margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .save-input {
+      flex: 1; min-width: 170px; padding: 8px 11px; border-radius: 8px;
+      background: #101712; color: var(--text-main); border: 1px solid var(--border-soft);
+      font-size: 13px; user-select: text; -webkit-user-select: text;
+    }
+    .alert-box {
+      padding: 9px 12px; border-radius: 9px; margin-bottom: 10px; font-size: 12px;
+      background: rgba(235, 183, 82, 0.14); border: 1px solid var(--border-warm); color: #fde8b8;
+      display: none;
+    }
+    .alert-box.visible { display: block; }
+    .alert-box.err { background: rgba(229, 106, 84, 0.18); border-color: var(--accent-coral); color: #ffd5cd; }
+
+    #json-text {
+      width: 100%; height: 220px; border-radius: 8px; padding: 10px;
+      background: #101712; color: #cce3c4; border: 1px solid var(--border-soft);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+      resize: vertical; user-select: text; -webkit-user-select: text;
+    }
+
+    /* =========================================================================
+       RESPONSIVE BREAKPOINTS (ZERO OVERLAP AT TABLET & PHONE SIZES)
+       ========================================================================= */
+    @media (max-width: 920px) {
+      #mid-hud {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto minmax(0, 1fr);
+        align-items: start;
+        overflow: hidden;
+      }
+      #center-hud { grid-column: 1 / -1; grid-row: 1; }
+      #left-rail { grid-column: 1; grid-row: 2; max-height: 100%; overflow-y: auto; }
+      #right-rail { grid-column: 3; grid-row: 2; max-height: 100%; overflow-y: auto; }
+      #dialogue-banner { max-width: 100%; }
+    }
+
+    @media (max-width: 680px) {
+      #hud-shell { padding: 8px; gap: 6px; }
+      .vitals-card { width: 158px; padding: 7px 9px; }
+      .hero-role, .companion-line { display: none; }
+      #quest-panel { width: 192px; padding: 8px 10px; }
+      #bp-card { width: 192px; }
+      #explore-bar { flex-wrap: wrap; gap: 5px; padding: 6px 8px; }
+      .slot-btn { min-width: 64px; padding: 4px 6px; }
+      .build-toggle-btn { min-width: 98px; padding: 7px 10px; }
+      .tray-hint { display: none; }
+    }
+
+    @media (max-width: 420px) {
+      .vitals-card { width: 140px; }
+      #quest-panel { width: 168px; }
+      #bp-card { display: none !important; }
+      .res-pill { padding: 2px 6px; font-size: 11px; }
+      .hud-btn { padding: 4px 7px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="world" aria-label="Magic Forest 2.5D woodland diorama canvas"></canvas>
+
+    <!-- ZERO-OVERLAP 3-ROW FLEX HUD SHELL -->
+    <div id="hud-shell">
+      <!-- ROW 1: TOP BAR -->
+      <header id="top-bar">
+        <div class="hud-panel res-strip" role="status" aria-label="Settlement resources">
+          <span class="res-pill" title="Fresh Dew"><span class="res-dot dot-dew"></span>Dew <span id="res-dew">18</span></span>
+          <span class="res-pill" title="Spore-Mortar"><span class="res-dot dot-spore"></span>Mortar <span id="res-mortar">16</span></span>
+          <span class="res-pill" title="Pine Sap"><span class="res-dot dot-sap"></span>Sap <span id="res-sap">12</span></span>
+          <span class="res-pill" title="Salvaged Brass Scraps"><span class="res-dot dot-brass"></span>Brass <span id="res-brass">4</span></span>
+          <span class="res-pill" title="Refugee Beds & Morale"><span class="res-dot dot-beds"></span>Beds <span id="res-beds">1/5</span></span>
+        </div>
+
+        <div class="hud-panel clock-strip">
+          <span class="phase-badge" id="phase-label">☀ Morning • Day 1</span>
+          <button id="btn-skip-dusk" class="hud-btn gold-btn" title="Advance time to Dusk to test night lighting and prowlers">Skip to Dusk</button>
+          <button id="btn-cloud-saves" class="hud-btn active" title="Save or load your woodland settlement across devices">Save / Load</button>
+          <button id="btn-save-json" class="hud-btn" title="Export or Import JSON Settlement Blueprint">JSON</button>
+        </div>
+      </header>
+
+      <!-- ROW 2: MIDDLE HUD (LEFT RAIL | CENTER DIALOGUE | RIGHT CHECKLIST & BLUEPRINT CARD) -->
+      <div id="mid-hud">
+        <aside id="left-rail">
+          <div class="hud-panel vitals-card">
+            <div class="hero-row">
+              <span class="hero-name" id="hud-hero-name">Dewdrop Fairy</span>
+              <span class="hero-role" id="hud-hero-perk">Glide • Night Aura</span>
+            </div>
+            <div class="bar-row">
+              <span style="width:28px;">HP</span>
+              <div class="bar-track"><div id="bar-hp" class="bar-fill fill-hp" style="width:100%"></div></div>
+            </div>
+            <div class="bar-row">
+              <span style="width:28px;">STM</span>
+              <div class="bar-track"><div id="bar-stam" class="bar-fill fill-stam" style="width:100%"></div></div>
+            </div>
+            <div class="companion-line" id="hud-companion-line">
+              Companion: <strong>Glimmer</strong> (Lantern Moth) • Courier: <strong id="hud-courier-status">Waiting for bridge</strong>
+            </div>
+          </div>
+
+          <div id="build-tools-rail" class="hud-panel">
+            <div class="rail-label">Build Controls</div>
+            <button id="btn-snap" class="hud-btn active" title="Toggle grid snap (G)">Snap: ON (G)</button>
+            <button id="btn-roof-peek" class="hud-btn" title="Fade mushroom caps to inspect interiors and doorways (R)">Roof Peek (R)</button>
+            <button id="btn-flood-overlay" class="hud-btn active" title="Show seasonal Spring Flood Zone tide line">Flood Zone: ON</button>
+            <button id="btn-rotate" class="hud-btn" title="Rotate blueprint (Q / E)">Rotate 45° (Q/E)</button>
+            <button id="btn-deconstruct" class="hud-btn" title="Dismantle placed structures for 100% refund (X)">Deconstruct (X)</button>
+          </div>
+        </aside>
+
+        <div id="center-hud">
+          <div id="dialogue-banner" class="hud-panel">
+            <div class="speaker-avatar" id="dlg-avatar">🍄</div>
+            <div style="flex:1; min-width:0;">
+              <div class="speaker-name" id="dlg-speaker">Elder Moss-Cap</div>
+              <div class="speaker-text" id="dlg-text">The flood swept Old Bramble-Root. Gather mortar &amp; sap, and raise a dry Red Cap on this ridge!</div>
+            </div>
+            <button id="dlg-close" class="hud-btn" style="flex-shrink:0;">OK</button>
+          </div>
+        </div>
+
+        <aside id="right-rail">
+          <section id="quest-panel" class="hud-panel" aria-label="Quest checklist">
+            <div class="quest-head">
+              <div class="quest-head-left">
+                <span class="quest-eyebrow">Active Quest</span>
+                <span class="tier-chip" id="tier-label">Refugee Camp</span>
+              </div>
+              <button id="btn-quest-toggle" class="q-toggle-btn" aria-expanded="true" title="Collapse or expand checklist">−</button>
+            </div>
+            <div class="quest-title-row">
+              <h2 class="quest-title">Higher Ground</h2>
+              <span class="quest-progress-pill" id="quest-progress-pill">0/5</span>
+            </div>
+            <ul id="quest-list" class="quest-list"></ul>
+          </section>
+
+          <section id="bp-card" class="hud-panel" aria-label="Selected blueprint details">
+            <div class="bp-card-head">
+              <span class="bp-card-name" id="bpc-name">Red Cap Cottage</span>
+              <span class="bp-card-tag" id="bpc-tag">Stamp &amp; Rotate</span>
+            </div>
+            <div class="bp-card-desc" id="bpc-desc">Shelters +2 refugees. Place on dry terrain above the Spring Flood Zone.</div>
+            <div class="bp-card-status" id="bpc-status">Valid dry plateau • ≥80% solid contact</div>
+          </section>
+        </aside>
+      </div>
+
+      <!-- ROW 3: BOTTOM AREA -->
+      <div id="bottom-area">
+        <div id="spline-bar" class="hud-panel">
+          <span id="spline-hint" style="font-size:12px; color:var(--text-main);">Click nodes downhill from Sap Spring</span>
+          <button id="btn-spline-undo" class="hud-btn">Undo Node</button>
+          <button id="btn-spline-commit" class="hud-btn active">Finish Aqueduct</button>
+          <button id="btn-spline-cancel" class="hud-btn warn-active">Cancel</button>
+        </div>
+
+        <div id="bottom-dock">
+          <div id="explore-bar" class="hud-panel">
+            <button id="btn-slingshot" class="slot-btn" title="Click or press Left-Click in world to shoot Acorn Slingshot">
+              <span class="slot-key">LMB</span>
+              <span class="slot-name">Acorn Sling</span>
+              <span class="slot-sub">Fire Shot</span>
+            </button>
+            <button id="btn-g1" class="slot-btn" title="Lantern-Flash (1): Stun nearby prowlers">
+              <span class="slot-key">1</span>
+              <span class="slot-name">Lantern Flash</span>
+              <span class="slot-sub" id="cd-g1">Ready</span>
+            </button>
+            <button id="btn-g2" class="slot-btn" title="Smoke-Poultice (2): Calms & slows prowlers">
+              <span class="slot-key">2</span>
+              <span class="slot-name">Smoke Poultice</span>
+              <span class="slot-sub" id="cd-g2">Ready</span>
+            </button>
+            <button id="btn-g3" class="slot-btn" title="Woven Snare (3): Roots crawling enemies">
+              <span class="slot-key">3</span>
+              <span class="slot-name">Woven Snare</span>
+              <span class="slot-sub" id="cd-g3">Ready</span>
+            </button>
+            <button id="btn-interact" class="slot-btn" title="Forage nearby nodes or talk to Elder Moss-Cap (E)">
+              <span class="slot-key">E</span>
+              <span class="slot-name">Forage</span>
+              <span class="slot-sub" id="forage-sub">Nearby</span>
+            </button>
+            <button id="btn-toggle-build" class="build-toggle-btn" title="Enter Build Mode (B)">
+              <span>Build Mode</span>
+              <span style="font-family:monospace; font-size:11px; opacity:0.85;">[B]</span>
+            </button>
+          </div>
+
+          <div id="build-tray" class="hud-panel">
+            <div class="tray-tabs">
+              <div class="tab-group">
+                <button class="hud-btn active" data-tab="dwellings">Dwellings</button>
+                <button class="hud-btn" data-tab="bridges">Bridges</button>
+                <button class="hud-btn" data-tab="aqueducts">Aqueducts</button>
+                <button class="hud-btn" data-tab="wards">Lamps &amp; Wards</button>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="tray-hint" style="font-size:11px; color:var(--text-muted);">Click built house to Move/Upgrade</span>
+                <button id="btn-exit-build" class="hud-btn gold-btn">Done [B]</button>
+              </div>
+            </div>
+            <div id="tray-items" class="tray-items"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EXISTING BUILDING INSPECT MENU -->
+    <div id="building-menu" class="hud-panel">
+      <div style="font-weight:700; font-size:13px;" id="bm-title">Red Cap Cottage</div>
+      <div style="font-size:11px; color:var(--text-muted);" id="bm-sub">Tier 1 • Dry Shelter (+2 Beds)</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+        <button id="bm-upgrade" class="hud-btn gold-btn">Upgrade Tier 2</button>
+        <button id="bm-move" class="hud-btn">Uproot &amp; Move</button>
+        <button id="bm-refund" class="hud-btn warn-active">Refund 100%</button>
+        <button id="bm-close" class="hud-btn">Close</button>
+      </div>
+    </div>
+
+    <!-- MOBILE TOUCH D-PAD -->
+    <div id="touch-pad" aria-label="Touch movement controls">
+      <div></div><button class="tpad-btn" data-key="KeyW">▲</button><div></div>
+      <button class="tpad-btn" data-key="KeyA">◀</button><button class="tpad-btn" id="tpad-dash">✦</button><button class="tpad-btn" data-key="KeyD">▶</button>
+      <div></div><button class="tpad-btn" data-key="KeyS">▼</button><div></div>
+    </div>
+
+    <!-- ARCHETYPE START MODAL -->
+    <div id="start-modal" class="overlay-modal">
+      <div class="modal-box">
+        <div class="modal-eyebrow">The Exiled Hearth</div>
+        <h1>Magic Forest</h1>
+        <p class="modal-sub">
+          An unnatural Spring Thaw flooded Old Bramble-Root. Lead your tiny-folk refugees onto higher ground beside the Sap Spring, build a terraced mushroom settlement, route gravity-fed dew aqueducts, bridge the ravine for your Dormouse Courier, and hold the perimeter when dusk falls.
+        </p>
+
+        <div class="arch-grid" id="arch-grid">
+          <button class="arch-card selected" data-arch="fairy">
+            <div class="arch-icon" style="background:rgba(90,208,217,0.18); color:#8be7ee;">✦</div>
+            <div class="arch-title">Dewdrop Fairy</div>
+            <div class="arch-role">Scout &amp; Lantern-Keeper</div>
+            <div class="arch-desc">Winged short-glide across dips, warm natural night-light aura, +2 bonus Dew on foraging.</div>
+          </button>
+          <button class="arch-card" data-arch="sprite">
+            <div class="arch-icon" style="background:rgba(124,196,109,0.2); color:#a8e59b;">❦</div>
+            <div class="arch-title">Moss Sprite</div>
+            <div class="arch-role">Builder &amp; Joiner</div>
+            <div class="arch-desc">Nimble bark-sprint with low stamina cost and 25% cheaper Spore-Mortar structures.</div>
+          </button>
+          <button class="arch-card" data-arch="imp">
+            <div class="arch-icon" style="background:rgba(235,183,82,0.2); color:#f5cc78;">⚙</div>
+            <div class="arch-title">Bramble Imp</div>
+            <div class="arch-role">Hauler &amp; Tinker</div>
+            <div class="arch-desc">Hook-dash burst, faster Acorn Slingshot reload, and extra Brass Scrap &amp; Mortar per salvage.</div>
+          </button>
+          <button class="arch-card" data-arch="sporeling">
+            <div class="arch-icon" style="background:rgba(229,106,84,0.2); color:#f3a393;">✺</div>
+            <div class="arch-title">Sporeling</div>
+            <div class="arch-role">Herbalist &amp; Brewer</div>
+            <div class="arch-desc">Cap-slide dash leaving a calming spore puff, plus 35% faster tactical gadget cooldowns.</div>
+          </button>
+        </div>
+
+        <div class="modal-footer">
+          <div class="controls-hint">
+            <kbd>WASD</kbd> Move &nbsp;•&nbsp; <kbd>Space</kbd> Dash / Glide &nbsp;•&nbsp; <kbd>E</kbd> Forage &nbsp;•&nbsp; <kbd>LMB</kbd> Slingshot &nbsp;•&nbsp; <kbd>1-3</kbd> Gadgets &nbsp;•&nbsp; <kbd>B</kbd> Build Mode
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-start-load" class="hud-btn gold-btn" style="padding:11px 16px; font-size:13px;">Load Saved Game</button>
+            <button id="btn-begin" class="start-cta">Enter the Clearing</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CLOUD SAVES MODAL -->
+    <div id="cloud-modal" class="overlay-modal hidden">
+      <div class="modal-box" style="width:min(580px, 100%);">
+        <div class="modal-eyebrow">Woodland Chronicle</div>
+        <h2 style="margin:0 0 6px 0; font-size:20px;">Save &amp; Load Settlements</h2>
+        <p class="modal-sub" style="margin-bottom:12px;">
+          Sign in with Google to save and load your mushroom villages, bridges, aqueducts, and quest progress across sessions and devices.
+        </p>
+
+        <div id="cloud-alert" class="alert-box" role="alert"></div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+          <div id="cloud-account-label" style="font-size:12.5px; color:var(--text-muted);">Playing as guest — sign in to save or load</div>
+          <div style="display:flex; gap:6px;">
+            <button id="btn-google-signin" class="hud-btn gold-btn">Sign in with Google</button>
+            <button id="btn-google-signout" class="hud-btn" style="display:none;">Sign Out</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+          <input id="save-name-input" class="save-input" type="text" maxlength="60" value="New Hearth Ridge" placeholder="Settlement name..." aria-label="Settlement save name" />
+          <button id="btn-save-new" class="hud-btn active">Save New Slot</button>
+        </div>
+
+        <div id="cloud-saves-list" style="max-height:240px; overflow-y:auto; margin-bottom:12px;"></div>
+
+        <div class="modal-footer">
+          <button id="btn-cloud-to-json" class="hud-btn">Load / Export JSON</button>
+          <button id="btn-cloud-close" class="hud-btn">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- JSON BLUEPRINT MODAL -->
+    <div id="json-modal" class="overlay-modal hidden">
+      <div class="modal-box" style="width:min(560px, 100%);">
+        <div class="modal-eyebrow">Portable Village Blueprint</div>
+        <h2 style="margin:0 0 8px 0; font-size:19px;">Settlement JSON State</h2>
+        <p class="modal-sub" style="margin-bottom:10px;">Copy this JSON to share or archive your village layout, bridges, aqueducts, and resources—or paste a blueprint to load it.</p>
+        <textarea id="json-text" spellcheck="false"></textarea>
+        <div class="modal-footer" style="margin-top:12px;">
+          <div style="display:flex; gap:8px;">
+            <button id="btn-json-copy" class="hud-btn active">Copy JSON</button>
+            <button id="btn-json-load" class="hud-btn gold-btn">Load Blueprint</button>
+          </div>
+          <button id="btn-json-close" class="hud-btn">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "Settlement": {
+      "title": "Settlement Save",
+      "description": "A player's saved Mycelia & Moss woodland settlement, including buildings, bridges, dew aqueducts, resources, and quest progress.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who owns this settlement save.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the mushroom settlement.",
+          "maxLength": 60
+        },
+        "archetype": {
+          "type": "string",
+          "description": "Selected tiny-folk playable archetype.",
+          "pattern": "^(fairy|sprite|imp|sporeling)$"
+        },
+        "tier": {
+          "type": "string",
+          "description": "Current settlement tier label.",
+          "maxLength": 40
+        },
+        "dayCount": {
+          "type": "integer",
+          "description": "In-game day counter."
+        },
+        "buildingCount": {
+          "type": "integer",
+          "description": "Count of built mushroom structures."
+        },
+        "stateJson": {
+          "type": "string",
+          "description": "Serialized JSON snapshot of settlement structures, bridges, aqueducts, resources, and quest flags.",
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when the save slot was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when the save slot was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "archetype",
+        "tier",
+        "dayCount",
+        "buildingCount",
+        "stateJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settlements/{settlementId}": {
+      "schema": "Settlement",
+      "description": "Per-player cloud save slots for Mycelia & Moss settlements."
+    }
+  }
+}
